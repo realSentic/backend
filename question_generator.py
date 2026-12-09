@@ -17,6 +17,7 @@ API KEY USAGE:
 
 from __future__ import annotations
 
+import difflib
 import json
 import random
 import re
@@ -72,7 +73,11 @@ def estimate_question_count(extracted_text: str, seed: int = 42) -> int:
     return max(3, min(12, int(base + jitter)))
 
 
-def _build_gemini_prompt(extracted_text: str, count: int) -> str:
+def _build_gemini_prompt(
+    extracted_text: str,
+    count: int,
+    excluded_questions: list[str] | None = None,
+) -> str:
     clipped = extracted_text[:18000]
     if count <= 0:
         count_instruction = (
@@ -82,11 +87,27 @@ def _build_gemini_prompt(extracted_text: str, count: int) -> str:
         )
     else:
         count_instruction = (
-            f"Generate approximately {count} grounded study challenges strictly based on the source text below."
+            f"Generate {count} grounded study challenges strictly based on the source text below."
         )
+
+    exclusion_block = ""
+    if excluded_questions:
+        unique_excluded = list(dict.fromkeys(q.strip() for q in excluded_questions if q and q.strip()))
+        if unique_excluded:
+            bullets = "\n".join(f"  - {q}" for q in unique_excluded[:100])
+            exclusion_block = (
+                "\nSTRICT EXCLUSION LIST (DO NOT REPEAT OR REPHRASE):\n"
+                "The following questions already exist for this document. You MUST NOT repeat, "
+                "rephrase, or ask about the exact same fact in a nearly identical way:\n"
+                f"{bullets}\n"
+            )
+
     return (
         "You are an educational game level designer for KnowBound.\n"
         f"{count_instruction}\n"
+        "STRICT CLOSED-BOOK GROUNDING: Use ONLY facts explicitly stated in SOURCE TEXT below. "
+        "Do NOT use outside knowledge, assumptions, inferences, or unstated facts. "
+        "Every question, answer, and explanation must be directly supported by SOURCE TEXT.\n"
         "Randomize challenge room_type choices across: 'monster_arena', 'treasure_chamber', "
         "'ancient_trial', and 'archers_trial', and use 'boss_chamber' for the final item.\n"
         "Return ONLY valid JSON as an array of objects with these exact keys:\n"
@@ -97,14 +118,21 @@ def _build_gemini_prompt(extracted_text: str, count: int) -> str:
         "  - choices: array of 3-4 distinct option strings (for ancient_trial pressure plates, provide shuffled steps)\n"
         "  - answer: exact matching option string (or ordered array of 3 strings for ancient_trial/enumeration)\n"
         "  - explanation: 1-2 sentence explanation citing the source text\n"
-        "  - source_excerpt: verbatim short sentence or clause copied from the source text\n\n"
+        "  - source_quote: exact verbatim excerpt (>= 15 characters) copied character-for-character from SOURCE TEXT supporting the question and answer\n"
+        "  - source_excerpt: same verbatim excerpt copied from SOURCE TEXT\n"
+        f"{exclusion_block}\n"
         "SOURCE TEXT:\n"
         f"{clipped}"
     )
 
 
-def _call_gemini_api(extracted_text: str, count: int, api_key: str) -> list[dict[str, Any]]:
-    prompt = _build_gemini_prompt(extracted_text, count)
+def _call_gemini_api(
+    extracted_text: str,
+    count: int,
+    api_key: str,
+    excluded_questions: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    prompt = _build_gemini_prompt(extracted_text, count, excluded_questions=excluded_questions)
 
     # Prefer official google-genai SDK when installed
     try:
@@ -206,6 +234,26 @@ def _extract_topic_and_terms(text: str) -> tuple[list[str], list[str]]:
     return headings or ["Core Concepts"], terms
 
 
+def _norm_prompt(text: str) -> str:
+    return re.sub(r"\s+", " ", text.strip().lower())
+
+
+def _is_duplicate_prompt(
+    prompt: str,
+    seen_normalized: list[str],
+    threshold: float = 0.82,
+) -> bool:
+    norm = _norm_prompt(prompt)
+    if not norm:
+        return True
+    for prev in seen_normalized:
+        if norm == prev:
+            return True
+        if difflib.SequenceMatcher(None, norm, prev).ratio() >= threshold:
+            return True
+    return False
+
+
 def _build_mc_from_source(
     idx: int,
     sentences: list[str],
@@ -214,22 +262,37 @@ def _build_mc_from_source(
     rng: random.Random,
     choice_count: int = 4,
     prompt_prefix: str = "",
+    variant: int = 0,
 ) -> dict[str, Any]:
-    if def_items:
-        term, desc, sent = def_items[idx % len(def_items)]
+    use_def = bool(def_items) and (variant % 3 == 0)
+    if use_def:
+        term, desc, sent = def_items[(idx + variant // 3) % len(def_items)]
         clean_desc = desc[0].lower() + desc[1:] if desc else ""
-        prompt = f"{prompt_prefix}Which concept is defined as: {clean_desc}?"
+        if (variant // 3) % 2 == 0:
+            prompt = f"{prompt_prefix}Which concept is defined as: {clean_desc}?"
+        else:
+            prompt = f"{prompt_prefix}Which term in the guide refers to {clean_desc}?"
         answer = term
         excerpt = sent
     else:
-        sent = sentences[idx % len(sentences)]
-        cand_words = [
-            w for w in re.findall(r"\b[A-Za-z][A-Za-z0-9-]{4,}\b", sent)
-            if w.lower() not in STOPWORDS
-        ]
-        answer = cand_words[0] if cand_words else pool_terms[idx % len(pool_terms)]
+        sent_idx = (idx + variant) % len(sentences)
+        sent = sentences[sent_idx]
+        cand_words: list[str] = []
+        for w in re.findall(r"\b[A-Za-z][A-Za-z0-9-]{4,}\b", sent):
+            if w.lower() not in STOPWORDS and w.lower() not in [c.lower() for c in cand_words]:
+                cand_words.append(w)
+        if cand_words:
+            term_pick = (variant // len(sentences) + idx) % len(cand_words)
+            answer = cand_words[term_pick]
+        else:
+            answer = pool_terms[(idx + variant) % len(pool_terms)]
         masked = re.sub(rf"\b{re.escape(answer)}\b", "______", sent, count=1)
-        prompt = f"{prompt_prefix}Complete the concept: \"{masked}\""
+        templates = [
+            f'{prompt_prefix}Complete the concept: "{masked}"',
+            f'{prompt_prefix}Fill in the missing term from the text: "{masked}"',
+            f'{prompt_prefix}Which term completes this statement: "{masked}"?',
+        ]
+        prompt = templates[(variant + idx) % len(templates)]
         excerpt = sent
 
     distractors = [t for t in pool_terms if t.lower() != answer.lower()]
@@ -243,8 +306,9 @@ def _build_mc_from_source(
         "prompt": prompt,
         "choices": choices,
         "answer": answer,
-        "explanation": f"Directly supported by the source text: \"{excerpt}\"",
+        "explanation": f'Directly supported by the source text: "{excerpt}"',
         "source_excerpt": excerpt,
+        "source_quote": excerpt,
     }
 
 
@@ -285,7 +349,9 @@ def _enrich_room_metadata(
     enriched: list[dict[str, Any]] = []
     for idx, raw in enumerate(items):
         item = dict(raw)
-        room_type = room_seq[idx] if idx < len(room_seq) else "boss_chamber"
+        room_type = item.get("room_type") or (
+            room_seq[idx] if idx < len(room_seq) else "boss_chamber"
+        )
         item["room_type"] = room_type
         item.setdefault("topic", headings[idx % len(headings)])
 
@@ -299,6 +365,7 @@ def _enrich_room_metadata(
                 item.setdefault("prompt", mc["prompt"])
                 item.setdefault("explanation", mc["explanation"])
                 item.setdefault("source_excerpt", mc["source_excerpt"])
+                item.setdefault("source_quote", mc["source_quote"])
             else:
                 choices = choices[:3]
             if not item.get("match_prompt"):
@@ -345,11 +412,12 @@ def _enrich_room_metadata(
                     )
                     rounds.append(mc_round)
             item["boss_rounds"] = rounds
-            item["prompt"] = rounds[0]["prompt"]
-            item["choices"] = rounds[0]["choices"]
-            item["answer"] = rounds[0]["answer"]
-            item["explanation"] = rounds[0]["explanation"]
-            item["source_excerpt"] = rounds[0]["source_excerpt"]
+            item["prompt"] = item.get("prompt") or rounds[0]["prompt"]
+            item["choices"] = item.get("choices") or rounds[0]["choices"]
+            item["answer"] = item.get("answer") or rounds[0]["answer"]
+            item["explanation"] = item.get("explanation") or rounds[0]["explanation"]
+            item["source_excerpt"] = item.get("source_excerpt") or rounds[0]["source_excerpt"]
+            item["source_quote"] = item.get("source_quote") or rounds[0].get("source_quote") or item["source_excerpt"]
             item["type"] = "multiple_choice"
 
         else:
@@ -363,7 +431,14 @@ def _enrich_room_metadata(
                 item["answer"] = mc["answer"]
                 item["explanation"] = item.get("explanation") or mc["explanation"]
                 item["source_excerpt"] = item.get("source_excerpt") or mc["source_excerpt"]
+                item["source_quote"] = item.get("source_quote") or mc["source_quote"]
             item["type"] = "multiple_choice"
+
+        quote = str(item.get("source_quote") or item.get("source_excerpt") or "").strip()
+        if quote:
+            item["source_quote"] = quote
+            if not item.get("source_excerpt"):
+                item["source_excerpt"] = quote
 
         enriched.append(item)
     return enriched
@@ -373,8 +448,10 @@ def _generate_offline_fallback(
     extracted_text: str,
     count: int,
     seed: int,
+    excluded_questions: list[str] | None = None,
+    attempt_offset: int = 0,
 ) -> list[dict[str, Any]]:
-    rng = random.Random(seed)
+    rng = random.Random(seed + attempt_offset * 37)
     sentences = _split_sentences(extracted_text)
     headings, key_terms = _extract_topic_and_terms(extracted_text)
 
@@ -422,23 +499,33 @@ def _generate_offline_fallback(
     effective_count = count if count > 0 else estimate_question_count(extracted_text, seed)
     room_seq = _build_random_room_sequence(effective_count, seed)
 
+    seen_normalized: list[str] = [
+        _norm_prompt(q) for q in (excluded_questions or []) if str(q).strip()
+    ]
+
     generated: list[dict[str, Any]] = []
+    max_variants = max(32, len(sentences) * 8)
+
     for idx in range(effective_count):
         room_type = room_seq[idx]
-        topic = headings[idx % len(headings)]
+        topic = headings[(idx + attempt_offset) % len(headings)]
+        chosen_item: dict[str, Any] | None = None
 
-        if room_type == "monster_arena":
-            mc = _build_mc_from_source(
-                idx,
-                sentences,
-                def_items,
-                pool_terms,
-                rng,
-                choice_count=3,
-                prompt_prefix="Match the Fallen Monster's Core: ",
-            )
-            generated.append(
-                {
+        for v in range(max_variants):
+            variant = attempt_offset * effective_count + v
+
+            if room_type == "monster_arena":
+                mc = _build_mc_from_source(
+                    idx + attempt_offset,
+                    sentences,
+                    def_items,
+                    pool_terms,
+                    rng,
+                    choice_count=3,
+                    prompt_prefix="Match the Fallen Monster's Core: ",
+                    variant=variant,
+                )
+                candidate = {
                     "index": idx,
                     "type": "multiple_choice",
                     "room_type": "monster_arena",
@@ -449,29 +536,37 @@ def _generate_offline_fallback(
                     "answer": mc["answer"],
                     "explanation": mc["explanation"],
                     "source_excerpt": mc["source_excerpt"],
+                    "source_quote": mc["source_quote"],
                 }
-            )
 
-        elif room_type == "ancient_trial":
-            if enum_items:
-                sent, items, excerpt = enum_items[idx % len(enum_items)]
-                lead = sent.split(items[0])[0].strip(" :,-")
-                prompt = f"Step on the plates in the exact order mentioned ({lead}):"
-                answer_list = items[:3]
-            else:
-                sent = sentences[idx % len(sentences)]
-                cand_words = []
-                for w in re.findall(r"\b[A-Za-z][A-Za-z0-9-]{4,}\b", sent):
-                    if w.lower() not in STOPWORDS and w.lower() not in [c.lower() for c in cand_words]:
-                        cand_words.append(w)
-                answer_list = cand_words[:3] if len(cand_words) >= 3 else pool_terms[:3]
-                prompt = f"Activate these {len(answer_list)} '{topic}' concepts in reading order:"
-                excerpt = sent
+            elif room_type == "ancient_trial":
+                if enum_items and v < len(enum_items) * 2:
+                    sent, items, excerpt = enum_items[(idx + variant) % len(enum_items)]
+                    lead = sent.split(items[0])[0].strip(" :,-")
+                    if v % 2 == 0:
+                        prompt = f"Step on the plates in the exact order mentioned ({lead}):"
+                    else:
+                        prompt = f"Arrange these {topic} elements in the order listed ({lead}):"
+                    answer_list = items[:3]
+                else:
+                    sent = sentences[(idx + variant) % len(sentences)]
+                    cand_words = []
+                    for w in re.findall(r"\b[A-Za-z][A-Za-z0-9-]{4,}\b", sent):
+                        if w.lower() not in STOPWORDS and w.lower() not in [c.lower() for c in cand_words]:
+                            cand_words.append(w)
+                    shift = variant % max(1, len(cand_words))
+                    rotated = cand_words[shift:] + cand_words[:shift]
+                    answer_list = rotated[:3] if len(rotated) >= 3 else pool_terms[:3]
+                    prompt_templates = [
+                        f"Activate these {len(answer_list)} '{topic}' concepts in reading order (excerpt #{(idx + variant) % len(sentences) + 1}):",
+                        f"Order the following '{topic}' terms as they appear in the guide (section #{(idx + variant) % len(sentences) + 1}):",
+                    ]
+                    prompt = prompt_templates[variant % len(prompt_templates)]
+                    excerpt = sent
 
-            shuffled = list(answer_list)
-            rng.shuffle(shuffled)
-            generated.append(
-                {
+                shuffled = list(answer_list)
+                rng.shuffle(shuffled)
+                candidate = {
                     "index": idx,
                     "type": "enumeration",
                     "room_type": "ancient_trial",
@@ -480,26 +575,26 @@ def _generate_offline_fallback(
                     "choices": shuffled,
                     "sequence_steps": answer_list,
                     "answer": answer_list,
-                    "explanation": f"These steps appear in sequence in the source material: \"{excerpt}\"",
+                    "explanation": f'These steps appear in sequence in the source material: "{excerpt}"',
                     "source_excerpt": excerpt,
+                    "source_quote": excerpt,
                 }
-            )
 
-        elif room_type == "boss_chamber":
-            rounds = []
-            for r_idx in range(3):
-                mc_round = _build_mc_from_source(
-                    idx + r_idx,
-                    sentences,
-                    def_items,
-                    pool_terms,
-                    rng,
-                    choice_count=4,
-                    prompt_prefix=f"Boss Phase {r_idx + 1}: ",
-                )
-                rounds.append(mc_round)
-            generated.append(
-                {
+            elif room_type == "boss_chamber":
+                rounds = []
+                for r_idx in range(3):
+                    mc_round = _build_mc_from_source(
+                        idx + r_idx + attempt_offset,
+                        sentences,
+                        def_items,
+                        pool_terms,
+                        rng,
+                        choice_count=4,
+                        prompt_prefix=f"Boss Phase {r_idx + 1}: ",
+                        variant=variant + r_idx,
+                    )
+                    rounds.append(mc_round)
+                candidate = {
                     "index": idx,
                     "type": "multiple_choice",
                     "room_type": "boss_chamber",
@@ -510,26 +605,26 @@ def _generate_offline_fallback(
                     "boss_rounds": rounds,
                     "explanation": rounds[0]["explanation"],
                     "source_excerpt": rounds[0]["source_excerpt"],
+                    "source_quote": rounds[0]["source_quote"],
                 }
-            )
 
-        else:  # treasure_chamber or archers_trial
-            prefix = (
-                "Open the Chest Matching: "
-                if room_type == "treasure_chamber"
-                else "Shoot the Target Matching: "
-            )
-            mc = _build_mc_from_source(
-                idx,
-                sentences,
-                def_items,
-                pool_terms,
-                rng,
-                choice_count=4,
-                prompt_prefix=prefix,
-            )
-            generated.append(
-                {
+            else:  # treasure_chamber or archers_trial
+                prefix = (
+                    "Open the Chest Matching: "
+                    if room_type == "treasure_chamber"
+                    else "Shoot the Target Matching: "
+                )
+                mc = _build_mc_from_source(
+                    idx + attempt_offset,
+                    sentences,
+                    def_items,
+                    pool_terms,
+                    rng,
+                    choice_count=4,
+                    prompt_prefix=prefix,
+                    variant=variant,
+                )
+                candidate = {
                     "index": idx,
                     "type": "multiple_choice",
                     "room_type": room_type,
@@ -539,8 +634,16 @@ def _generate_offline_fallback(
                     "answer": mc["answer"],
                     "explanation": mc["explanation"],
                     "source_excerpt": mc["source_excerpt"],
+                    "source_quote": mc["source_quote"],
                 }
-            )
+
+            if not _is_duplicate_prompt(candidate["prompt"], seen_normalized):
+                chosen_item = candidate
+                seen_normalized.append(_norm_prompt(candidate["prompt"]))
+                break
+
+        if chosen_item is not None:
+            generated.append(chosen_item)
 
     return _enrich_room_metadata(generated, extracted_text, seed=seed)
 
@@ -549,6 +652,8 @@ def generate_questions(
     extracted_text: str,
     count: int = 0,
     seed: int = 42,
+    excluded_questions: list[str] | None = None,
+    attempt_offset: int = 0,
 ) -> tuple[list[dict[str, Any]], str, str]:
     """
     Returns (questions, mode, model_used).
@@ -557,16 +662,33 @@ def generate_questions(
     """
     api_key = get_api_key()
     if is_placeholder_key(api_key):
-        items = _generate_offline_fallback(extracted_text, count=count, seed=seed)
+        items = _generate_offline_fallback(
+            extracted_text,
+            count=count,
+            seed=seed,
+            excluded_questions=excluded_questions,
+            attempt_offset=attempt_offset,
+        )
         return items, "offline_fallback", "deterministic-fallback"
 
     try:
-        items = _call_gemini_api(extracted_text, count=count, api_key=api_key)
+        items = _call_gemini_api(
+            extracted_text,
+            count=count,
+            api_key=api_key,
+            excluded_questions=excluded_questions,
+        )
         if not items:
             raise RuntimeError("Gemini returned empty question list.")
         return _enrich_room_metadata(items, extracted_text, seed=seed), "ai", GEMINI_MODEL
     except Exception as exc:
         # Preserve pipeline testability while surfacing reason in explanation/logs
         print(f"[KnowBound] AI call failed ({exc}); using offline fallback.", flush=True)
-        items = _generate_offline_fallback(extracted_text, count=count, seed=seed)
+        items = _generate_offline_fallback(
+            extracted_text,
+            count=count,
+            seed=seed,
+            excluded_questions=excluded_questions,
+            attempt_offset=attempt_offset,
+        )
         return items, "offline_fallback", f"fallback-after-error:{GEMINI_MODEL}"

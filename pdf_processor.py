@@ -41,6 +41,11 @@ class PDFExtractionResult:
     paragraphs: list[str]
 
 
+def normalize_for_grounding(text: str) -> str:
+    """Normalize whitespace and case for verbatim grounding checks."""
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
 def _normalize_text(raw_text: str) -> str:
     # Fix common hyphenated line wraps across lines
     text = re.sub(r"-\s*\n\s*", "", raw_text)

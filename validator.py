@@ -5,16 +5,21 @@ Validates generated Q&A pairs against the extracted PDF text before DB storage
 and JSON export:
   1. Structural schema check (valid type, non-empty prompt/topic/explanation)
   2. Answer consistency check (MC answer must exist in choices; enumeration must
-     contain >= 2 distinct answers; identification must be non-empty)
+      contain >= 2 distinct answers; identification must be non-empty)
   3. Source relevance check (keyword overlap against extracted PDF text)
+  4. Strict PDF-only source_quote grounding (source_excerpt/source_quote must appear
+      as a substring in source_text; rejects ungrounded/fake quotes).
 """
 
 from __future__ import annotations
 
+import difflib
 import re
 from typing import Any
 
 from config import MIN_RELEVANCE_SCORE
+from db import normalize_question_text
+from pdf_processor import normalize_for_grounding
 
 VALID_TYPES = {"multiple_choice", "enumeration", "identification"}
 
@@ -139,6 +144,18 @@ def validate_questions(
             reasons.append(
                 f"Low source relevance ({relevance:.2f} < {min_relevance:.2f})."
             )
+
+        # Strict PDF-only source_quote grounding check
+        excerpt = str(item.get("source_excerpt", "")).strip()
+        source_quote = str(item.get("source_quote", "")).strip()
+        grounding_source = source_quote if source_quote else excerpt
+        if grounding_source:
+            grounding_source_normalized = grounding_source.strip().lower()
+            source_text_normalized = source_text.strip().lower()
+            if grounding_source_normalized not in source_text_normalized:
+                reasons.append(
+                    "Source quote not found in extracted PDF text."
+                )
 
         if not excerpt:
             item["source_excerpt"] = source_text[:180].strip()

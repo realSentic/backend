@@ -34,6 +34,7 @@ from config import (
 from db import (
     create_run,
     export_run_json,
+    get_existing_questions_for_document,
     get_latest_run_payload,
     get_run_payload,
     init_db,
@@ -63,10 +64,15 @@ def run_pipeline(
         extracted_text=extraction.text,
     )
 
+    # Load existing questions for this document to prevent duplicates
+    existing = get_existing_questions_for_document(doc_id)
+    excluded_prompts = [row["prompt"] for row in existing]
+
     raw_questions, mode, model_used = generate_questions(
         extracted_text=extraction.text,
         count=question_count,
         seed=seed,
+        excluded_questions=excluded_prompts,
     )
 
     valid_questions, rejected_questions = validate_questions(

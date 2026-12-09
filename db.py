@@ -9,13 +9,24 @@ Stores:
 
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any
 
 from config import DB_PATH
+
+
+def normalize_question_text(text: str) -> str:
+    return re.sub(r"\s+", " ", text.strip().lower())
+
+
+def compute_question_hash(prompt: str) -> str:
+    return hashlib.sha256(normalize_question_text(prompt).encode("utf-8")).hexdigest()
 
 
 def _utc_now() -> str:
@@ -32,7 +43,7 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path | None = None) -> None:
-    with get_connection(db_path) as conn:
+    with contextlib.closing(get_connection(db_path)) as conn, conn:
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS documents (
@@ -62,20 +73,24 @@ def init_db(db_path: Path | None = None) -> None:
             CREATE TABLE IF NOT EXISTS questions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 run_id INTEGER NOT NULL,
+                document_id INTEGER,
                 question_index INTEGER NOT NULL,
                 q_type TEXT NOT NULL,
                 room_type TEXT NOT NULL DEFAULT 'treasure_chamber',
                 topic TEXT NOT NULL,
                 prompt TEXT NOT NULL,
+                question_hash TEXT,
                 choices_json TEXT NOT NULL,
                 answer_json TEXT NOT NULL,
                 challenge_json TEXT NOT NULL DEFAULT '{}',
                 explanation TEXT NOT NULL,
                 source_excerpt TEXT NOT NULL,
+                source_quote TEXT NOT NULL DEFAULT '',
                 relevance_score REAL NOT NULL,
                 is_valid INTEGER NOT NULL,
                 validation_notes TEXT NOT NULL,
-                FOREIGN KEY (run_id) REFERENCES generation_runs(id) ON DELETE CASCADE
+                FOREIGN KEY (run_id) REFERENCES generation_runs(id) ON DELETE CASCADE,
+                FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
             );
             """
         )
@@ -92,6 +107,76 @@ def init_db(db_path: Path | None = None) -> None:
             conn.execute(
                 "ALTER TABLE questions ADD COLUMN challenge_json TEXT NOT NULL DEFAULT '{}'"
             )
+        if "document_id" not in cols:
+            conn.execute("ALTER TABLE questions ADD COLUMN document_id INTEGER")
+        if "question_hash" not in cols:
+            conn.execute("ALTER TABLE questions ADD COLUMN question_hash TEXT")
+        if "source_quote" not in cols:
+            conn.execute(
+                "ALTER TABLE questions ADD COLUMN source_quote TEXT NOT NULL DEFAULT ''"
+            )
+
+        # Backfill document_id from generation_runs
+        conn.execute(
+            """
+            UPDATE questions
+            SET document_id = (
+                SELECT r.document_id FROM generation_runs r WHERE r.id = questions.run_id
+            )
+            WHERE document_id IS NULL
+            """
+        )
+
+        # Backfill question_hash from prompt
+        missing_hash_rows = conn.execute(
+            "SELECT id, prompt FROM questions WHERE question_hash IS NULL OR question_hash = ''"
+        ).fetchall()
+        for row in missing_hash_rows:
+            conn.execute(
+                "UPDATE questions SET question_hash = ? WHERE id = ?",
+                (compute_question_hash(row["prompt"]), row["id"]),
+            )
+
+        # Backfill source_quote from source_excerpt
+        conn.execute(
+            """
+            UPDATE questions
+            SET source_quote = source_excerpt
+            WHERE source_quote = '' AND source_excerpt != ''
+            """
+        )
+
+        # Deduplicate any pre-existing valid rows with identical (document_id, question_hash),
+        # keeping the lowest id and marking newer duplicates invalid so unique index creation succeeds.
+        conn.execute(
+            """
+            UPDATE questions
+            SET is_valid = 0,
+                validation_notes = CASE
+                    WHEN validation_notes = '' OR validation_notes = 'ok' THEN 'duplicate_migrated'
+                    ELSE validation_notes || '; duplicate_migrated'
+                END
+            WHERE is_valid = 1
+              AND document_id IS NOT NULL
+              AND question_hash IS NOT NULL
+              AND id NOT IN (
+                  SELECT MIN(id)
+                  FROM questions
+                  WHERE is_valid = 1
+                    AND document_id IS NOT NULL
+                    AND question_hash IS NOT NULL
+                  GROUP BY document_id, question_hash
+              )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_questions_doc_hash
+            ON questions(document_id, question_hash)
+            WHERE is_valid = 1 AND question_hash IS NOT NULL
+            """
+        )
 
 
 def save_document(
@@ -102,7 +187,7 @@ def save_document(
     db_path: Path | None = None,
 ) -> int:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with contextlib.closing(get_connection(db_path)) as conn, conn:
         existing = conn.execute(
             "SELECT id FROM documents WHERE sha256 = ?", (sha256,)
         ).fetchone()
@@ -131,7 +216,7 @@ def create_run(
     db_path: Path | None = None,
 ) -> int:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with contextlib.closing(get_connection(db_path)) as conn, conn:
         cur = conn.execute(
             """
             INSERT INTO generation_runs (
@@ -161,10 +246,23 @@ def save_questions(
     questions: list[dict[str, Any]],
     is_valid: bool,
     db_path: Path | None = None,
+    document_id: int | None = None,
 ) -> None:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with contextlib.closing(get_connection(db_path)) as conn, conn:
+        resolved_doc_id = document_id
+        if resolved_doc_id is None:
+            run_row = conn.execute(
+                "SELECT document_id FROM generation_runs WHERE id = ?", (run_id,)
+            ).fetchone()
+            if run_row:
+                resolved_doc_id = int(run_row["document_id"])
+
         for idx, q in enumerate(questions):
+            prompt = str(q.get("prompt", ""))
+            q_hash = compute_question_hash(prompt)
+            source_quote = str(q.get("source_quote") or q.get("source_excerpt") or "")
+            source_excerpt = str(q.get("source_excerpt") or source_quote)
             challenge_meta = {
                 "match_prompt": q.get("match_prompt", ""),
                 "match_pairs": q.get("match_pairs", []),
@@ -174,24 +272,27 @@ def save_questions(
             conn.execute(
                 """
                 INSERT INTO questions (
-                    run_id, question_index, q_type, room_type, topic, prompt,
-                    choices_json, answer_json, challenge_json, explanation, source_excerpt,
-                    relevance_score, is_valid, validation_notes
+                    run_id, document_id, question_index, q_type, room_type, topic, prompt,
+                    question_hash, choices_json, answer_json, challenge_json, explanation,
+                    source_excerpt, source_quote, relevance_score, is_valid, validation_notes
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     run_id,
+                    resolved_doc_id,
                     int(q.get("index", idx)),
                     str(q.get("type", "identification")),
                     str(q.get("room_type", "treasure_chamber")),
                     str(q.get("topic", "General")),
-                    str(q.get("prompt", "")),
+                    prompt,
+                    q_hash,
                     json.dumps(q.get("choices", []), ensure_ascii=False),
                     json.dumps(q.get("answer", ""), ensure_ascii=False),
                     json.dumps(challenge_meta, ensure_ascii=False),
                     str(q.get("explanation", "")),
-                    str(q.get("source_excerpt", "")),
+                    source_excerpt,
+                    source_quote,
                     float(q.get("relevance_score", 0.0)),
                     1 if is_valid else 0,
                     str(q.get("validation_notes", "ok" if is_valid else "rejected")),
@@ -199,9 +300,27 @@ def save_questions(
             )
 
 
+def get_existing_questions_for_document(
+    document_id: int,
+    db_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    init_db(db_path)
+    with contextlib.closing(get_connection(db_path)) as conn, conn:
+        rows = conn.execute(
+            """
+            SELECT id, prompt, question_hash, topic, source_quote
+            FROM questions
+            WHERE document_id = ? AND is_valid = 1
+            ORDER BY id ASC
+            """,
+            (document_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+
 def get_run_payload(run_id: int, db_path: Path | None = None) -> dict[str, Any] | None:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with contextlib.closing(get_connection(db_path)) as conn, conn:
         run_row = conn.execute(
             """
             SELECT r.*, d.filename, d.sha256, d.page_count, d.char_count
@@ -226,6 +345,7 @@ def get_run_payload(run_id: int, db_path: Path | None = None) -> dict[str, Any] 
         questions_out = []
         for idx, row in enumerate(q_rows):
             challenge_meta = json.loads(row["challenge_json"] or "{}")
+            source_quote = row["source_quote"] or row["source_excerpt"]
             q_item: dict[str, Any] = {
                 "id": f"q_{run_id}_{idx + 1}",
                 "index": idx,
@@ -237,6 +357,7 @@ def get_run_payload(run_id: int, db_path: Path | None = None) -> dict[str, Any] 
                 "answer": json.loads(row["answer_json"]),
                 "explanation": row["explanation"],
                 "source_excerpt": row["source_excerpt"],
+                "source_quote": source_quote,
                 "relevance_score": round(float(row["relevance_score"]), 3),
             }
             if challenge_meta.get("match_prompt"):
@@ -279,7 +400,7 @@ def get_run_payload(run_id: int, db_path: Path | None = None) -> dict[str, Any] 
 
 def get_latest_run_payload(db_path: Path | None = None) -> dict[str, Any] | None:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with contextlib.closing(get_connection(db_path)) as conn, conn:
         row = conn.execute(
             "SELECT id FROM generation_runs ORDER BY id DESC LIMIT 1"
         ).fetchone()
@@ -290,7 +411,7 @@ def get_latest_run_payload(db_path: Path | None = None) -> dict[str, Any] | None
 
 def list_runs(limit: int = 25, db_path: Path | None = None) -> list[dict[str, Any]]:
     init_db(db_path)
-    with get_connection(db_path) as conn:
+    with contextlib.closing(get_connection(db_path)) as conn, conn:
         rows = conn.execute(
             """
             SELECT r.id, r.seed, r.mode, r.model_used, r.requested_count,
