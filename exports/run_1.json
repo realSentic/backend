@@ -1,0 +1,347 @@
+{
+  "schema_version": "1.0",
+  "run_id": 1,
+  "seed": 534312,
+  "generated_at": "2026-12-09T13:28:09.126694+00:00",
+  "mode": "offline_fallback",
+  "model": "deterministic-fallback",
+  "source_document": {
+    "filename": "2_Module_Stud (1).pdf",
+    "sha256": "50bdfed4bc9e9b561c0bf98d29fc7937d199b2dc508b62e5e5744fdb01959999",
+    "page_count": 18,
+    "char_count": 5780
+  },
+  "dungeon_config": {
+    "question_count": 12,
+    "recommended_challenge_rooms": 11,
+    "has_boss_room": true,
+    "total_rooms": 13
+  },
+  "validation_summary": {
+    "requested": 12,
+    "validated": 12,
+    "rejected": 0
+  },
+  "questions": [
+    {
+      "id": "q_1_1",
+      "index": 0,
+      "type": "multiple_choice",
+      "room_type": "monster_arena",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Match the Fallen Monster's Core: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "choices": [
+        "good requirement",
+        "behave",
+        "minimum"
+      ],
+      "answer": "good requirement",
+      "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+      "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source.",
+      "relevance_score": 0.938,
+      "match_prompt": "Match the Fallen Monster's Core: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "match_pairs": [
+        {
+          "term": "good requirement",
+          "clue": "Match the Fallen Monster's Core: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?"
+        },
+        {
+          "term": "behave",
+          "clue": "Distractor concept: behave"
+        },
+        {
+          "term": "minimum",
+          "clue": "Distractor concept: minimum"
+        }
+      ]
+    },
+    {
+      "id": "q_1_2",
+      "index": 1,
+      "type": "multiple_choice",
+      "room_type": "archers_trial",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Shoot the Target Matching: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "choices": [
+        "good requirement",
+        "capacity",
+        "source",
+        "achieved"
+      ],
+      "answer": "good requirement",
+      "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+      "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source.",
+      "relevance_score": 0.983
+    },
+    {
+      "id": "q_1_3",
+      "index": 2,
+      "type": "enumeration",
+      "room_type": "ancient_trial",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Step on the plates in the exact order mentioned (• Examples include):",
+      "choices": [
+        "execution time",
+        "throughput",
+        "the software's speed of response"
+      ],
+      "answer": [
+        "the software's speed of response",
+        "throughput",
+        "execution time"
+      ],
+      "explanation": "These steps appear in sequence in the source material: \"• Examples include the software's speed of response, throughput, execution time and storage capacity.\"",
+      "source_excerpt": "• Examples include the software's speed of response, throughput, execution time and storage capacity.",
+      "relevance_score": 0.983,
+      "sequence_steps": [
+        "the software's speed of response",
+        "throughput",
+        "execution time"
+      ]
+    },
+    {
+      "id": "q_1_4",
+      "index": 3,
+      "type": "multiple_choice",
+      "room_type": "treasure_chamber",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Open the Chest Matching: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "choices": [
+        "quickly",
+        "reminder",
+        "Complete",
+        "good requirement"
+      ],
+      "answer": "good requirement",
+      "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+      "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source.",
+      "relevance_score": 0.983
+    },
+    {
+      "id": "q_1_5",
+      "index": 4,
+      "type": "multiple_choice",
+      "room_type": "monster_arena",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Match the Fallen Monster's Core: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "choices": [
+        "good requirement",
+        "general",
+        "feature"
+      ],
+      "answer": "good requirement",
+      "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+      "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source.",
+      "relevance_score": 0.938,
+      "match_prompt": "Match the Fallen Monster's Core: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "match_pairs": [
+        {
+          "term": "good requirement",
+          "clue": "Match the Fallen Monster's Core: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?"
+        },
+        {
+          "term": "general",
+          "clue": "Distractor concept: general"
+        },
+        {
+          "term": "feature",
+          "clue": "Distractor concept: feature"
+        }
+      ]
+    },
+    {
+      "id": "q_1_6",
+      "index": 5,
+      "type": "multiple_choice",
+      "room_type": "treasure_chamber",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Open the Chest Matching: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "choices": [
+        "purchasing",
+        "tasks",
+        "good requirement",
+        "purpose"
+      ],
+      "answer": "good requirement",
+      "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+      "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source.",
+      "relevance_score": 0.983
+    },
+    {
+      "id": "q_1_7",
+      "index": 6,
+      "type": "multiple_choice",
+      "room_type": "archers_trial",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Shoot the Target Matching: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "choices": [
+        "often",
+        "good requirement",
+        "storage",
+        "reviewed"
+      ],
+      "answer": "good requirement",
+      "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+      "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source.",
+      "relevance_score": 0.983
+    },
+    {
+      "id": "q_1_8",
+      "index": 7,
+      "type": "enumeration",
+      "room_type": "ancient_trial",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Step on the plates in the exact order mentioned (• Examples include):",
+      "choices": [
+        "the software's speed of response",
+        "execution time",
+        "throughput"
+      ],
+      "answer": [
+        "the software's speed of response",
+        "throughput",
+        "execution time"
+      ],
+      "explanation": "These steps appear in sequence in the source material: \"• Examples include the software's speed of response, throughput, execution time and storage capacity.\"",
+      "source_excerpt": "• Examples include the software's speed of response, throughput, execution time and storage capacity.",
+      "relevance_score": 0.983,
+      "sequence_steps": [
+        "the software's speed of response",
+        "throughput",
+        "execution time"
+      ]
+    },
+    {
+      "id": "q_1_9",
+      "index": 8,
+      "type": "multiple_choice",
+      "room_type": "archers_trial",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Shoot the Target Matching: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "choices": [
+        "Good",
+        "rental",
+        "good requirement",
+        "Owner"
+      ],
+      "answer": "good requirement",
+      "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+      "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source.",
+      "relevance_score": 0.983
+    },
+    {
+      "id": "q_1_10",
+      "index": 9,
+      "type": "enumeration",
+      "room_type": "ancient_trial",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Step on the plates in the exact order mentioned (• Examples include):",
+      "choices": [
+        "throughput",
+        "the software's speed of response",
+        "execution time"
+      ],
+      "answer": [
+        "the software's speed of response",
+        "throughput",
+        "execution time"
+      ],
+      "explanation": "These steps appear in sequence in the source material: \"• Examples include the software's speed of response, throughput, execution time and storage capacity.\"",
+      "source_excerpt": "• Examples include the software's speed of response, throughput, execution time and storage capacity.",
+      "relevance_score": 0.983,
+      "sequence_steps": [
+        "the software's speed of response",
+        "throughput",
+        "execution time"
+      ]
+    },
+    {
+      "id": "q_1_11",
+      "index": 10,
+      "type": "multiple_choice",
+      "room_type": "monster_arena",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Match the Fallen Monster's Core: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "choices": [
+        "recommended",
+        "good requirement",
+        "behavior"
+      ],
+      "answer": "good requirement",
+      "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+      "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source.",
+      "relevance_score": 0.938,
+      "match_prompt": "Match the Fallen Monster's Core: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "match_pairs": [
+        {
+          "term": "good requirement",
+          "clue": "Match the Fallen Monster's Core: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?"
+        },
+        {
+          "term": "recommended",
+          "clue": "Distractor concept: recommended"
+        },
+        {
+          "term": "behavior",
+          "clue": "Distractor concept: behavior"
+        }
+      ]
+    },
+    {
+      "id": "q_1_12",
+      "index": 11,
+      "type": "multiple_choice",
+      "room_type": "boss_chamber",
+      "topic": "MODULE 2 REQUIREMENTS",
+      "prompt": "Boss Phase 1: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+      "choices": [
+        "desired",
+        "log-on",
+        "good requirement",
+        "usability"
+      ],
+      "answer": "good requirement",
+      "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+      "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source.",
+      "relevance_score": 1.0,
+      "boss_rounds": [
+        {
+          "prompt": "Boss Phase 1: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+          "choices": [
+            "desired",
+            "log-on",
+            "good requirement",
+            "usability"
+          ],
+          "answer": "good requirement",
+          "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+          "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source."
+        },
+        {
+          "prompt": "Boss Phase 2: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+          "choices": [
+            "good requirement",
+            "order",
+            "devices",
+            "supporting"
+          ],
+          "answer": "good requirement",
+          "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+          "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source."
+        },
+        {
+          "prompt": "Boss Phase 3: Which concept is defined as: traceable; it should be possible to trace each requirement back to its source?",
+          "choices": [
+            "overall",
+            "execute",
+            "good requirement",
+            "COLLEGE"
+          ],
+          "answer": "good requirement",
+          "explanation": "Directly supported by the source text: \"A good requirement is traceable; it should be possible to trace each requirement back to its source.\"",
+          "source_excerpt": "A good requirement is traceable; it should be possible to trace each requirement back to its source."
+        }
+      ]
+    }
+  ]
+}
