@@ -3,11 +3,11 @@ AI Question & Answer Generator for KnowBound.
 
 Generates educational questions grounded in extracted PDF text across the
 Chapter 1 assessment types and maps them to KnowBound's 5 reusable dungeon rooms:
-  1. monster_arena    (Match the Following — monster drops orb for 1 of 3 holes)
-  2. treasure_chamber (Choose the Correct Chest — multiple-choice chest trap trial)
-  3. ancient_trial    (Solve the Sequence — ordered floor pressure plates)
-  4. archers_trial    (Hit the Correct Answer — bow/projectile targets)
-  5. boss_chamber     (Guardian's Chamber — multi-round educational boss battle)
+1. monster_arena    (Match the Following — monster drops orb for 1 of 3 holes)
+2. treasure_chamber (Choose the Correct Chest — multiple-choice chest trap trial)
+3. ancient_trial    (Solve the Sequence — ordered floor pressure plates)
+4. archers_trial    (Hit the Correct Answer — bow/projectile targets)
+5. boss_chamber     (Guardian's Chamber — multi-round educational boss battle)
 
 API KEY USAGE:
   Reads `GEMINI_API_KEY` via `config.get_api_key()`. When the key is still
@@ -108,13 +108,20 @@ def _build_gemini_prompt(
         "STRICT CLOSED-BOOK GROUNDING: Use ONLY facts explicitly stated in SOURCE TEXT below. "
         "Do NOT use outside knowledge, assumptions, inferences, or unstated facts. "
         "Every question, answer, and explanation must be directly supported by SOURCE TEXT.\n"
+        "ANTI-GENERIC WORDING & VARIETY RULES:\n"
+        "- NEVER start `prompt` with generic textbook openers like 'What is...', 'What are...', "
+        "'Which of the following...', 'Define...', or 'Identify the...'.\n"
+        "- Vary the cognitive framing across items in the batch: use mini-scenarios/applications, "
+        "cause-and-effect outcomes, contrasts/exceptions between concepts, and step-by-step mechanisms "
+        "grounded strictly in the text.\n"
+        "- Make every `prompt` specific, concrete, and distinct in structure from the others.\n"
         "Randomize challenge room_type choices across: 'monster_arena', 'treasure_chamber', "
         "'ancient_trial', and 'archers_trial', and use 'boss_chamber' for the final item.\n"
         "Return ONLY valid JSON as an array of objects with these exact keys:\n"
         "  - type: 'multiple_choice' | 'enumeration' | 'identification'\n"
         "  - room_type: 'monster_arena' | 'treasure_chamber' | 'ancient_trial' | 'archers_trial' | 'boss_chamber'\n"
         "  - topic: short topic label from the text\n"
-        "  - prompt: clear question or puzzle instruction string\n"
+        "  - prompt: non-generic question or puzzle instruction string\n"
         "  - choices: array of 3-4 distinct option strings (for ancient_trial pressure plates, provide shuffled steps)\n"
         "  - answer: exact matching option string (or ordered array of 3 strings for ancient_trial/enumeration)\n"
         "  - explanation: 1-2 sentence explanation citing the source text\n"
@@ -145,7 +152,8 @@ def _call_gemini_api(
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
-                temperature=0.3,
+                temperature=0.75,
+                top_p=0.9,
             ),
         )
         raw_json = response.text or "[]"
@@ -167,7 +175,8 @@ def _call_gemini_api(
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
-                "temperature": 0.3,
+                "temperature": 0.75,
+                "topP": 0.9,
             },
         }
     ).encode("utf-8")
